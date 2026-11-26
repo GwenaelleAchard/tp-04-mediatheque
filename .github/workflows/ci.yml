@@ -144,3 +144,45 @@ jobs:
       - name: Logs de l'API
         if: failure()
         run: cat api.log
+
+  performance:
+    needs: tests-api
+    runs-on: ubuntu-latest
+    env:
+      JMETER_VERSION: 5.6.3
+      P95_MAX_MS: 300
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Installer JMeter ${{ env.JMETER_VERSION }}
+        run: |
+          curl -fsSL https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-${JMETER_VERSION}.tgz | tar xz
+          echo "$PWD/apache-jmeter-${JMETER_VERSION}/bin" >> "$GITHUB_PATH"
+      - name: Construire le jar
+        run: ./mvnw -B package -DskipTests
+      - name: Démarrer l'API
+        run: |
+          java -jar target/mediatheque-api.jar > api.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:8080/health && exit 0
+            sleep 2
+          done
+          exit 1
+      - name: Test de charge (20 usagers)
+        run: jmeter -n -t perf/recherche.jmx -Jutilisateurs=20 -l resultats.jtl -e -o rapport-jmeter
+      - name: Vérifier le P95
+        run: |
+          p95=$(jq '.Total.pct2ResTime' rapport-jmeter/statistics.json)
+          erreurs=$(jq '.Total.errorPct' rapport-jmeter/statistics.json)
+          echo "P95 : ${p95} ms (maximum ${P95_MAX_MS} ms), erreurs : ${erreurs} %"
+          awk -v p="$p95" -v max="$P95_MAX_MS" -v e="$erreurs" 'BEGIN { exit !(p <= max && e == 0) }'
+      - name: Rapport JMeter
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: rapport-jmeter
+          path: rapport-jmeter/
