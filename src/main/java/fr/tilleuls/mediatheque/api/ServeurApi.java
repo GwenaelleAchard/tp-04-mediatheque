@@ -188,7 +188,7 @@ public class ServeurApi {
             Reservation reservation = serviceReservation.reserver(demande.get().adherent(), demande.get().document());
             repondre(echange, 201, versJson(reservation));
         } catch (ReservationRefuseeException e) {
-            repondre(echange, 200, new Erreur(e.getMessage()));
+            repondre(echange, 409, new Erreur(e.getMessage()));
         }
     }
 
