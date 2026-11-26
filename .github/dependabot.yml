@@ -1,0 +1,21 @@
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+    # Mineures et correctives regroupées en une seule PR. Les majeures restent à part :
+    # elles peuvent casser l'API d'une bibliothèque, elles méritent une revue.
+    groups:
+      maven-mineures:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions-mineures:
+        patterns: ["*"]
+        update-types: [minor, patch]
