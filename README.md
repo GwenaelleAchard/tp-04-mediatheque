@@ -237,7 +237,7 @@ qu'il collecte ces métriques toutes les 5 secondes :
   `docker compose -f monitoring/docker-compose.yml up -d`. Depuis un conteneur,
   votre poste s'appelle `host.docker.internal`.
 
-Ouvrez http://localhost:9090, onglet **Status → Targets** : la cible doit être `UP`.
+Ouvrez http://localhost:9090, menu **Status → Target health** : la cible doit être `UP`.
 
 **Étape 2 : de la charge.** Le plan [perf/consultation.jmx](perf/consultation.jmx)
 simule des usagers du portail qui consultent des fiches documents, pendant une durée
@@ -270,7 +270,7 @@ réponse.
 
 Votre débit vous paraît beaucoup trop faible ? Comptez les séries :
 `count({__name__=~"mediatheque_http.*"})`, et relancez la requête toutes les 10
-secondes pendant la charge. Puis regardez **Status → TSDB Status** : quelle étiquette a
+secondes pendant la charge. Puis regardez **Status → TSDB status** : quelle étiquette a
 le plus de valeurs différentes ?
 </details>
 
@@ -344,8 +344,10 @@ jmeter -n -t perf/recherche.jmx -Jutilisateurs=20 -Jiterations=300 -l resultats.
 <summary>Indice 1</summary>
 
 Dans un panneau Grafana, la légende `{{route}}` (ou le nom de votre étiquette) affiche
-une courbe par route. Pour exporter : menu du tableau de bord, **Export → Export as
-JSON**.
+une courbe par route. Pour exporter : bouton **Export** en haut à droite du tableau
+de bord, **Export as code**, format JSON. Laissez désactivée l'option **Share dashboard
+with another instance** : elle retire le lien vers la source de données, et le tableau
+de bord rechargé depuis le dépôt n'afficherait plus rien.
 </details>
 
 <details>
