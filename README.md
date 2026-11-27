@@ -78,15 +78,86 @@ C:\outils\allure-2.46.2\bin\allure.bat serve target\allure-results
 ~/outils/allure-2.46.2/bin/allure serve target/allure-results
 ```
 
-**Étape 2 : organiser le rapport.** Avec les annotations d'Allure (`@Epic`,
-`@Feature`, `@Story`, `@Severity`), rangez les tests par domaine. Pour les
-réservations, une `@Story` par règle de
-[docs/SPEC_RESERVATION.md](docs/SPEC_RESERVATION.md) (R1 à R9). Regardez l'onglet
-**Behaviors** du rapport.
+**Étape 2 : organiser le rapport.** Pour l'instant, le rapport range les tests par
+classe Java. Un responsable, ou Nadia, veut plutôt savoir : « la règle R1 des
+réservations est-elle testée ? Est-ce qu'elle passe ? ». Allure range les tests selon
+des annotations que vous posez sur les classes et les méthodes de test, sur trois
+niveaux :
 
-**Étape 3 : le test qui ment.** Relancez les tests plusieurs fois **sans** `clean`
-(`./mvnw test`), puis regénérez le rapport : les résultats s'accumulent. Un test a
-un comportement étrange.
+| Annotation | Niveau | Exemple |
+|---|---|---|
+| `@Epic` | le domaine | `@Epic("Réservations")` |
+| `@Feature` | une fonctionnalité du domaine | `@Feature("Calcul des pénalités")` |
+| `@Story` | une règle précise | `@Story("R1")` |
+| `@Severity` | la gravité si le test casse | `@Severity(SeverityLevel.CRITICAL)` |
+
+Ce qu'il faut faire :
+
+1. Sur chacune des 6 classes de test de `src/test/java`, ajoutez un `@Epic` (le
+   domaine : emprunts, pénalités, relances, catalogue, réservations). Sauf pour les
+   réservations, ajoutez aussi un `@Feature`.
+2. Dans `ServiceReservationTest`, chaque test est précédé d'un commentaire qui cite sa
+   règle, par exemple `// R1`. Remplacez ce commentaire par `@Story("R1")`. Un test qui
+   vérifie deux règles reçoit deux `@Story`. Les tests d'une « zone floue » vont avec
+   la règle qu'ils précisent : relisez
+   [docs/SPEC_RESERVATION.md](docs/SPEC_RESERVATION.md).
+3. Ajoutez un `@Severity` aux tests de réservation : `CRITICAL` pour les règles dont la
+   violation gêne un usager (par exemple R1), `NORMAL` pour les autres.
+
+Un exemple, pour une classe et un test :
+
+```java
+import io.qameta.allure.Epic;
+import io.qameta.allure.Severity;
+import io.qameta.allure.SeverityLevel;
+import io.qameta.allure.Story;
+
+@Epic("Réservations")
+class ServiceReservationTest {
+
+    @Story("R1")
+    @Severity(SeverityLevel.CRITICAL)
+    @Test
+    void un_document_emprunte_peut_etre_reserve_et_la_reservation_est_en_attente() {
+```
+
+Relancez `clean test`, puis `allure serve` comme à l'étape 1. Ouvrez l'onglet
+**Behaviors** (ou **Comportements**) dans le menu de gauche : vous devez voir
+l'arbre `Réservations` → `R1` … `R9`, et les autres domaines à côté.
+
+**Étape 3 : le test qui ment.** Un test du projet échoue de temps en temps, et la CI
+ne l'a jamais signalé. Vous allez le trouver avec Allure.
+
+1. Lancez les tests **cinq fois de suite, sans `clean`**. Sans `clean`, le dossier
+   `target/allure-results` n'est pas vidé : les résultats des cinq exécutions
+   s'accumulent, et Allure peut les comparer.
+
+   **Windows (PowerShell)**
+
+   ```powershell
+   1..5 | ForEach-Object { .\mvnw.cmd test }
+   ```
+
+   **Linux, macOS, Git Bash**
+
+   ```bash
+   for i in 1 2 3 4 5; do ./mvnw test; done
+   ```
+
+2. Ouvrez le rapport (`allure serve`, comme à l'étape 1). Tous les tests ont des
+   tentatives : ce sont vos cinq exécutions. Cherchez celui qui porte la marque
+   **Status changed after retry** (en français : « L'état a changé après une nouvelle
+   tentative ») : son résultat n'a pas été le même à chaque exécution. Cliquez dessus,
+   puis sur son onglet **Retries** (ou **Tentatives**) : chaque exécution y figure,
+   avec son résultat. Lisez le message de celle qui a échoué.
+
+   Aucun test ne porte la marque ? Relancez encore trois ou quatre fois `test`, sans
+   `clean`, puis rouvrez le rapport.
+3. Ouvrez le test dans le code. Pourquoi passe-t-il parfois, et parfois pas ?
+4. Pourquoi la CI était-elle verte malgré tout ? Regardez la configuration du plugin
+   `maven-surefire-plugin` dans le `pom.xml`.
+5. Corrigez **le test**, pour qu'il donne le même résultat à chaque exécution. Puis
+   refaites les étapes 1 et 2 : plus aucun test ne doit avoir de relance.
 
 **Critères d'acceptation**
 - Dans l'onglet **Behaviors**, les tests de réservation sont rangés par règle, de R1 à

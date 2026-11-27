@@ -9,5 +9,7 @@ resultats.jtl
 rapport-jmeter/
 jmeter.log
 
-# Rapports Allure générés en local (MED-401)
+# Rapports Allure générés en local (MED-401). allure-results/ à la racine : créé quand on
+# lance les tests depuis l'IDE, qui ignore la configuration de surefire.
 allure-report/
+allure-results/
