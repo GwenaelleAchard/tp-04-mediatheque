@@ -97,7 +97,9 @@ jobs:
 
   tests-api:
     needs: tests-unitaires
-    runs-on: ubuntu-latest
+    # Image fixée : Hurl 8.1.0 est lié à libxml2.so.2, absente d'Ubuntu 26.04
+    # (image actuelle de ubuntu-latest, qui fournit libxml2.so.16).
+    runs-on: ubuntu-24.04
     env:
       # Version précise : la même aujourd'hui et dans six mois (pipeline déterministe, TP 1).
       HURL_VERSION: 8.1.0
