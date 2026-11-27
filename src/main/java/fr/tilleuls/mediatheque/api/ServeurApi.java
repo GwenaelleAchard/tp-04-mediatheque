@@ -17,7 +17,13 @@ import fr.tilleuls.mediatheque.model.Reservation;
 import fr.tilleuls.mediatheque.reservation.ReservationRefuseeException;
 import fr.tilleuls.mediatheque.reservation.ReservationRepository;
 import fr.tilleuls.mediatheque.reservation.ServiceReservation;
+import io.prometheus.metrics.core.metrics.Counter;
+import io.prometheus.metrics.core.metrics.Histogram;
+import io.prometheus.metrics.expositionformats.PrometheusTextFormatWriter;
+import io.prometheus.metrics.instrumentation.jvm.JvmMetrics;
+import io.prometheus.metrics.model.registry.PrometheusRegistry;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -42,6 +48,20 @@ public class ServeurApi {
 
     private final HttpServer serveur;
     private final ExecutorService executeur = Executors.newFixedThreadPool(32);
+    private final PrometheusRegistry registre = new PrometheusRegistry();
+    private final Counter requetes = Counter.builder()
+            .name("mediatheque_http_requests_total")
+            .help("Requêtes HTTP reçues par l'API")
+            .labelNames("method", "path", "status")
+            .register(registre);
+    private final Histogram durees = Histogram.builder()
+            .name("mediatheque_http_request_duration_seconds")
+            .help("Durée de traitement des requêtes HTTP, en secondes")
+            .labelNames("method", "path")
+            .classicOnly()
+            .classicUpperBounds(0.005, 0.01, 0.025, 0.05, 0.1, 0.2, 0.3, 0.5, 1, 2.5, 5)
+            .register(registre);
+
     private final ObjectMapper json = new ObjectMapper()
             .registerModule(new JavaTimeModule())
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
@@ -77,6 +97,7 @@ public class ServeurApi {
         this.serviceReservation = serviceReservation;
         this.serveur = HttpServer.create(new InetSocketAddress(port), 0);
         serveur.setExecutor(executeur);
+        JvmMetrics.builder().register(registre);
         serveur.createContext("/", this::traiter);
     }
 
@@ -94,11 +115,16 @@ public class ServeurApi {
     }
 
     private void traiter(HttpExchange echange) throws IOException {
+        long debut = System.nanoTime();
         try {
             router(echange);
         } catch (RuntimeException e) {
             repondre(echange, 500, new Erreur("Erreur interne"));
         } finally {
+            String methode = echange.getRequestMethod();
+            String chemin = echange.getRequestURI().getPath();
+            requetes.labelValues(methode, chemin, String.valueOf(echange.getResponseCode())).inc();
+            durees.labelValues(methode, chemin).observe((System.nanoTime() - debut) / 1e9);
             echange.close();
         }
     }
@@ -108,6 +134,8 @@ public class ServeurApi {
         String chemin = echange.getRequestURI().getPath();
         if (chemin.equals("/") && methode.equals("GET")) {
             accueil(echange);
+        } else if (chemin.equals("/metrics") && methode.equals("GET")) {
+            metriques(echange);
         } else if (chemin.equals("/health") && methode.equals("GET")) {
             repondre(echange, 200, Map.of("status", "UP"));
         } else if (chemin.equals("/api/documents") && methode.equals("GET")) {
@@ -143,6 +171,15 @@ public class ServeurApi {
                 </html>
                 """;
         envoyer(echange, 200, "text/html; charset=utf-8", page.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Métriques au format texte de Prometheus.
+     */
+    private void metriques(HttpExchange echange) throws IOException {
+        ByteArrayOutputStream sortie = new ByteArrayOutputStream();
+        new PrometheusTextFormatWriter(false).write(sortie, registre.scrape());
+        envoyer(echange, 200, PrometheusTextFormatWriter.CONTENT_TYPE, sortie.toByteArray());
     }
 
     private void rechercher(HttpExchange echange) throws IOException {
