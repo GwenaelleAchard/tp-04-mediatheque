@@ -191,7 +191,120 @@ caché ?
 **Objectif** : à chaque push sur `main`, la CI publie le rapport Allure sur GitHub
 Pages, avec ses courbes de tendance.
 
-Dans **Settings → Pages** de votre fork, choisissez **GitHub Actions** comme source.
+En local, le rapport Allure se garde d'un lancement à l'autre, dans `target/`. Dans la
+CI, chaque job tourne sur une machine neuve, effacée à la fin : le rapport disparaît
+avec elle. Vous allez le publier sur GitHub Pages, un petit site web gratuit attaché à
+votre fork, puis faire en sorte que chaque nouveau rapport se souvienne des
+précédents.
+
+Le chemin des fichiers dans la CI :
+
+```
+tests-unitaires (Ubuntu)            rapport-allure
+  ./mvnw test                         télécharge les résultats
+  target/allure-results  ──artefact──▶ allure generate
+                                       publie sur GitHub Pages
+```
+
+Un **artefact** sert à passer des fichiers d'un job à l'autre : chaque job a sa propre
+machine.
+
+**Étape 1 : activer GitHub Pages.** Dans **Settings → Pages** de votre fork, choisissez
+**GitHub Actions** comme source.
+
+**Étape 2 : garder les résultats des tests.** Dans `.github/workflows/ci.yml`, ajoutez
+un step à la fin du job `tests-unitaires`, après « Tests unitaires ». Complétez les
+`???` :
+
+```yaml
+      - name: Résultats Allure
+        if: ${{ ??? }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: allure-results
+          path: ???
+```
+
+Deux conditions dans le `if` : le step doit tourner **même si des tests ont échoué**
+(c'est là qu'on a besoin du rapport), et **seulement sur Ubuntu**. La matrice lance
+aussi les tests sous Windows : avec les deux résultats, chaque test apparaîtrait en
+double. Les conditions se combinent avec `&&`, et l'OS du job courant est dans
+`matrix.os`.
+
+**Étape 3 : générer et publier le rapport.** Ajoutez un nouveau job à la fin du
+fichier. Complétez les `???` :
+
+```yaml
+  rapport-allure:
+    needs: ???
+    # Même si des tests ont échoué, et seulement pour un push sur main
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploiement.outputs.page_url }}
+    env:
+      ALLURE_VERSION: 2.46.2
+    steps:
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Récupérer les résultats des tests
+        uses: actions/download-artifact@v8
+        with:
+          name: ???
+          path: allure-results
+      - name: Configurer GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v6
+      - name: Installer Allure ${{ env.ALLURE_VERSION }}
+        run: |
+          curl -fsSL -o allure.zip https://github.com/allure-framework/allure2/releases/download/${ALLURE_VERSION}/allure-${ALLURE_VERSION}.zip
+          unzip -q allure.zip
+          echo "$PWD/allure-${ALLURE_VERSION}/bin" >> "$GITHUB_PATH"
+      - name: Générer le rapport
+        run: ???
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: allure-report
+      - name: Publier sur GitHub Pages
+        id: deploiement
+        uses: actions/deploy-pages@v5
+```
+
+Pour le step « Générer le rapport » : la commande `allure generate`, comme en local,
+qui lit le dossier `allure-results` et écrit le rapport dans `allure-report`.
+
+Faites une Pull Request, puis mergez-la : le job `rapport-allure` ne tourne que sur un
+push sur `main`. Dans l'onglet **Actions**, ouvrez le run de `main` : sous le job
+`rapport-allure`, un lien mène à votre rapport publié. Gardez cette adresse.
+
+**Étape 4 : la tendance.** Sur la page d'accueil du rapport, le graphique **Trend**
+(« Tendance ») montre l'évolution des résultats d'un run à l'autre. Faites deux autres
+pushs sur `main` (un petit changement dans `NOTES.md` suffit). Combien de points
+le graphique a-t-il ? Pourquoi ?
+
+Pour comprendre, revenez en local. Générez un rapport dans un dossier, au lieu de
+l'ouvrir directement avec `serve`, et regardez ce que contient
+`allure-report/history/`. Comme dans MED-401, donnez le chemin complet vers
+`allure` (`allure.bat` sous Windows) :
+
+```bash
+allure generate target/allure-results -o allure-report --clean
+```
+
+Allure construit la tendance à partir d'un dossier `history/` qu'il trouve **dans les
+résultats**, au moment du `allure generate`. Dans la CI, où se trouve le `history/` du
+rapport précédent ? Ajoutez au job `rapport-allure` un step qui le récupère, et le
+place au bon endroit, **avant** « Générer le rapport ». Le step « Configurer GitHub
+Pages » donne l'adresse de votre site : `${{ steps.pages.outputs.base_url }}`.
+
+Au tout premier run, il n'y a encore rien de publié : votre step ne doit pas faire
+échouer le job dans ce cas.
 
 **Critères d'acceptation**
 - Le job `tests-unitaires` (Ubuntu) conserve les résultats Allure comme artefact,
