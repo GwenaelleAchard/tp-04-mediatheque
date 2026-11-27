@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Map;
+import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -71,6 +72,19 @@ class CalculateurPenalitesTest {
         Emprunt emprunt = new Emprunt(enfant, livre, RETOUR_PREVU.minusDays(21), RETOUR_PREVU);
 
         assertEquals(new BigDecimal("0.00"), calculateur.calculer(emprunt, RETOUR_PREVU.plusDays(20)));
+    }
+
+    @Test
+    void dix_jours_de_retard_sur_un_livre_coutent_1_40() {
+        // Catégorie tirée au hasard : on couvre plus de cas qu'avec toujours la même
+        Categorie[] categories = Categorie.values();
+        Categorie categorie = categories[new Random().nextInt(categories.length)];
+        Adherent adherent = new Adherent("A-0100", "Adhérent de test", categorie);
+        Document livre = new Document("L-0100", "Un livre", TypeDocument.LIVRE);
+        Emprunt emprunt = new Emprunt(adherent, livre, RETOUR_PREVU.minusDays(21), RETOUR_PREVU);
+
+        // 10 jours de retard - 3 jours de tolérance = 7 jours à 0,20 €
+        assertEquals(new BigDecimal("1.40"), calculateur.calculer(emprunt, RETOUR_PREVU.plusDays(10)));
     }
 
     @Test
