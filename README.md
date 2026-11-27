@@ -339,18 +339,61 @@ ce qu'Allure fait d'un dossier `history/` placé dans les résultats avant
 **Objectif** : Prometheus collecte les métriques de l'API pendant un test de charge.
 Vous en tirez le débit, le taux d'erreurs et le P95.
 
-**Étape 1 : démarrer.** L'API, comme au TP 3 (`java -jar target/mediatheque-api.jar`).
-Ouvrez http://localhost:8080/metrics. Écrivez la configuration de Prometheus pour
-qu'il collecte ces métriques toutes les 5 secondes :
+**Étape 1 : démarrer.** Démarrez l'API, comme au TP 3
+(`java -jar target/mediatheque-api.jar`), et ouvrez http://localhost:8080/metrics :
+c'est ce que Prometheus va lire. Prometheus ne vient pas chercher les métriques tout
+seul : il faut lui dire où les lire, et à quel rythme. On appelle ça la **collecte**
+(*scrape* en anglais).
 
-- Prometheus dézippé : `monitoring/prometheus.yml`, puis
-  `prometheus --config.file=monitoring/prometheus.yml` (`prometheus.exe` sous
-  Windows) ;
-- Docker : `monitoring/prometheus-docker.yml`, puis
-  `docker compose -f monitoring/docker-compose.yml up -d`. Depuis un conteneur,
-  votre poste s'appelle `host.docker.internal`.
+Créez le fichier `monitoring/prometheus.yml`, et complétez les `???` :
 
-Ouvrez http://localhost:9090, menu **Status → Target health** : la cible doit être `UP`.
+```yaml
+global:
+  # Toutes les combien de secondes Prometheus vient lire les métriques
+  scrape_interval: ???
+  evaluation_interval: 5s
+
+scrape_configs:
+  # Le nom de ce que l'on surveille : c'est le nom de la cible dans Prometheus
+  - job_name: ???
+    # Le chemin des métriques sur l'API
+    metrics_path: ???
+    static_configs:
+      # L'adresse de l'API, sans http:// : machine:port
+      - targets: ['???']
+```
+
+Les critères d'acceptation attendent une cible nommée `mediatheque-api`, collectée
+toutes les 5 secondes.
+
+Lancez Prometheus depuis la racine du dépôt, dans un nouveau terminal (l'API tourne
+dans le premier). Le nom du dossier dézippé dépend de votre système.
+
+**Windows (PowerShell)**
+
+```powershell
+C:\outils\prometheus-3.16.0.windows-amd64\prometheus.exe --config.file=monitoring\prometheus.yml
+```
+
+**Linux, macOS, Git Bash**
+
+```bash
+~/outils/prometheus-3.16.0.linux-amd64/prometheus --config.file=monitoring/prometheus.yml
+```
+
+**Avec Docker** : Prometheus tourne dans un conteneur, et pour lui, `localhost` est le
+conteneur lui-même, pas votre poste. Copiez votre fichier en
+`monitoring/prometheus-docker.yml`, et remplacez `localhost` par
+`host.docker.internal`. Faites-le **avant** de lancer
+`docker compose -f monitoring/docker-compose.yml up -d` : si le fichier n'existe pas,
+Docker crée un dossier vide à sa place, et Prometheus refuse de démarrer. Dans ce
+cas, arrêtez les conteneurs (`docker compose -f monitoring/docker-compose.yml down`),
+supprimez ce dossier, créez le fichier, et relancez.
+
+Ouvrez http://localhost:9090, menu **Status → Target health** : la cible
+`mediatheque-api` doit être `UP`. Si elle est `DOWN`, le message d'erreur à côté dit
+pourquoi : l'API est-elle lancée ? Est-ce bien celle de ce TP, et pas une API du
+TP 3 restée ouverte dans un autre terminal ? L'adresse est-elle la bonne ?
 
 **Étape 2 : de la charge.** Le plan [perf/consultation.jmx](perf/consultation.jmx)
 simule des usagers du portail qui consultent des fiches documents, pendant une durée
