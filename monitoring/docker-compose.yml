@@ -1,0 +1,27 @@
+# Pour ceux qui ont Docker : Prometheus et Grafana en conteneurs, avec les mêmes fichiers
+# de configuration que la version dézippée. L'API, elle, tourne sur votre poste.
+#   docker compose -f monitoring/docker-compose.yml up -d
+services:
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    command: --config.file=/etc/prometheus/prometheus.yml
+    ports:
+      - "9090:9090"
+    volumes:
+      # À écrire dans MED-403
+      - ./prometheus-docker.yml:/etc/prometheus/prometheus.yml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  grafana:
+    image: grafana/grafana:13.3.1
+    ports:
+      - "3000:3000"
+    environment:
+      PROMETHEUS_URL: http://prometheus:9090
+      GRAFANA_DASHBOARDS: /var/lib/grafana/dashboards
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards
+    depends_on:
+      - prometheus

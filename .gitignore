@@ -8,3 +8,6 @@ target/
 resultats.jtl
 rapport-jmeter/
 jmeter.log
+
+# Rapports Allure générés en local (MED-401)
+allure-report/

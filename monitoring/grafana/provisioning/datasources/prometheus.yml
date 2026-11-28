@@ -1,0 +1,10 @@
+# Source de données Prometheus, chargée au démarrage de Grafana.
+# PROMETHEUS_URL : http://localhost:9090 (Grafana dézippé) ou http://prometheus:9090 (Docker).
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: $PROMETHEUS_URL
+    isDefault: true

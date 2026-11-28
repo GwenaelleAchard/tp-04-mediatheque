@@ -1,0 +1,10 @@
+# Les tableaux de bord sont des fichiers JSON du dépôt, chargés au démarrage de Grafana.
+# GRAFANA_DASHBOARDS : chemin du dossier monitoring/grafana/dashboards.
+apiVersion: 1
+providers:
+  - name: mediatheque
+    folder: Médiathèque
+    type: file
+    allowUiUpdates: true
+    options:
+      path: $GRAFANA_DASHBOARDS

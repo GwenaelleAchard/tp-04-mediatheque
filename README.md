@@ -1,24 +1,24 @@
-# TP 3 - La médiathèque ouvre son API
+# TP 4 - La médiathèque en production
 
 **Durée** : un après-midi (environ 3 h 30)
-**Socle obligatoire** : tickets MED-301 à MED-305 · **Bonus** : MED-306
+**Socle obligatoire** : tickets MED-401 à MED-404 · **Bonus** : MED-405
 
 ## Le contexte
 
-Troisième semaine de mission. Les réservations sont en production. Inès a ajouté une
-**API HTTP**, pour que le portail web de la ville puisse chercher dans le catalogue,
-emprunter et réserver en ligne. Le contrat de l'API est dans
-[docs/API.md](docs/API.md).
+Quatrième et dernière semaine de mission. Le portail de la ville est en ligne, et
+l'API de la médiathèque tourne en production. Inès a ajouté un endpoint `/metrics`
+au format Prometheus.
 
 Le chef de projet vous a laissé ce message :
 
-> Le portail ouvre dans deux semaines. La mairie exige un scan de sécurité avant la
-> mise en ligne. Et Nadia me dit que le samedi, quand tout le monde cherche en même
-> temps, « ça rame ». Personne n'a testé l'API autrement qu'en cliquant dans le
-> navigateur.
+> La semaine dernière, c'est Nadia qui nous a dit que la recherche ramait. Je ne veux
+> plus que ce soit l'accueil qui découvre les problèmes. Je veux voir l'état des tests
+> et l'état de la production **avant** que quelqu'un se plaigne.
 
-Votre mission : tester l'API comme le portail l'utilisera, et mettre ces tests dans
-la CI. Fonctionnel, performance, sécurité.
+Deux sujets cet après-midi :
+
+- le **reporting** : des rapports de tests lisibles, et leur évolution dans le temps ;
+- le **monitoring** : l'API observée en direct, et une alerte quand elle se dégrade.
 
 ### Comment lire un ticket
 
@@ -27,290 +27,291 @@ plus de 10 minutes, ouvrez les indices, un par un.
 
 ## Avant de commencer (15 min)
 
-Même environnement qu'aux TP 1 et 2 (JDK 21 et Git, ou GitHub Codespaces), plus deux
+Même environnement qu'aux TP précédents (JDK 21, Git, JMeter du TP 3), plus trois
 outils à **dézipper**, sans installation :
 
 | Outil | Windows | Linux, macOS |
 |---|---|---|
-| [Hurl 8.1.0](https://github.com/Orange-OpenSource/hurl/releases/tag/8.1.0) | `hurl-8.1.0-x86_64-pc-windows-msvc.zip` | l'archive `.tar.gz` de votre système |
-| [JMeter 5.6.3](https://jmeter.apache.org/download_jmeter.cgi) | `apache-jmeter-5.6.3.zip` | `apache-jmeter-5.6.3.tgz` |
+| [Allure 2.46.2](https://github.com/allure-framework/allure2/releases/tag/2.46.2) | `allure-2.46.2.zip` | le même zip |
+| [Prometheus 3.16.0](https://github.com/prometheus/prometheus/releases/tag/v3.16.0) | `prometheus-3.16.0.windows-amd64.zip` | l'archive `.tar.gz` de votre système |
+| [Grafana 13.3.1](https://grafana.com/grafana/download/13.3.1?edition=oss) | `grafana-13.3.1.windows-amd64.zip` | l'archive `.tar.gz` de votre système |
 
-Dézippez-les par exemple dans `C:\outils\` (Windows) ou `~/outils/`. Vérifiez :
+Le zip de Grafana pèse près de **500 Mo** : téléchargez-le **avant** la séance.
 
-**Windows (PowerShell)**
-
-```powershell
-C:\outils\hurl-8.1.0-x86_64-pc-windows-msvc\hurl.exe --version
-C:\outils\apache-jmeter-5.6.3\bin\jmeter.bat --version
-```
-
-**Linux, macOS, Git Bash**
-
-```bash
-~/outils/hurl-8.1.0-<votre-systeme>/bin/hurl --version
-~/outils/apache-jmeter-5.6.3/bin/jmeter --version
-```
+**Vous avez Docker ?** Vous pouvez lancer Prometheus et Grafana avec
+[monitoring/docker-compose.yml](monitoring/docker-compose.yml) au lieu de les
+dézipper. Les fichiers de configuration sont les mêmes. Allure se dézippe dans tous
+les cas.
 
 Ensuite, comme d'habitude : **forkez** ce dépôt, clonez **votre fork**, activez les
 workflows dans l'onglet **Actions**. Une branche par ticket, une Pull Request vers le
 `main` de votre fork.
 
-## MED-301 - Démarrer l'API et l'appeler · 20 min
+## MED-401 - Un rapport de tests lisible · 30 min
 
-**Objectif** : faire tourner l'API sur votre poste, et écrire votre premier test Hurl.
+**Objectif** : produire un rapport Allure où l'on voit, règle métier par règle
+métier, ce qui est testé et ce qui casse.
+
+**Étape 1 : brancher Allure.** Ajoutez la dépendance de test
+`io.qameta.allure:allure-junit5` (version `2.35.5`) dans le `pom.xml`, et cette
+configuration au plugin `maven-surefire-plugin` :
+
+```xml
+<systemPropertyVariables>
+    <allure.results.directory>${project.build.directory}/allure-results</allure.results.directory>
+</systemPropertyVariables>
+```
+
+Lancez les tests, puis générez et ouvrez le rapport :
 
 **Windows (PowerShell)**
 
 ```powershell
-.\mvnw.cmd package -DskipTests
-java -jar target\mediatheque-api.jar
-```
-
-**Linux, macOS, Git Bash, Codespaces**
-
-```bash
-./mvnw package -DskipTests
-java -jar target/mediatheque-api.jar
-```
-
-Ouvrez http://localhost:8080 dans un navigateur, et cliquez sur les liens. L'API
-tourne tant que la fenêtre du terminal est ouverte : lancez vos tests depuis un
-**second** terminal.
-
-Un fichier Hurl décrit des requêtes, chacune suivie de ce qu'on attend de la
-réponse :
-
-```hurl
-GET {{base}}/health
-HTTP 200
-[Asserts]
-jsonpath "$.status" == "UP"
-```
-
-`{{base}}` est une variable, donnée au lancement. Le même test pourra ainsi viser
-votre poste ou la CI :
-
-```bash
-hurl --test --variable base=http://localhost:8080 tests-api/
-```
-
-**Critères d'acceptation**
-- Le fichier `tests-api/health.hurl` passe.
-- Il vérifie aussi que la réponse est bien du JSON (en-tête `Content-Type`).
-
-## MED-302 - Tester l'API à partir du contrat · 40 min
-
-**Objectif** : vérifier que l'API respecte [docs/API.md](docs/API.md), endpoint par
-endpoint.
-
-Comme au TP 2 avec les spécifications : la valeur attendue vient du **contrat**, pas
-de ce que l'API répond aujourd'hui. Si les deux ne sont pas d'accord, c'est l'API qui
-a tort.
-
-**Critères d'acceptation**
-- Chaque endpoint du contrat a au moins un test du cas nominal.
-- Chaque code d'erreur décrit dans le contrat (`400`, `404`, `409`) est testé au
-  moins une fois, avec le corps `{"erreur": ...}`.
-- Au moins un test enchaîne deux requêtes : il réutilise une valeur de la première
-  réponse dans la seconde.
-- Les écarts entre l'API et le contrat sont corrigés **dans le code**, pas dans les
-  tests.
-
-<details>
-<summary>Indice 1</summary>
-
-Hurl sait passer des paramètres (`[Query]`), compter les éléments d'une liste
-(`jsonpath "$" count == 20`) et capturer une valeur pour la réutiliser
-(`[Captures]`). Voir la [documentation de Hurl](https://hurl.dev/docs/hurl-file.html).
-</details>
-
-<details>
-<summary>Indice 2</summary>
-
-Vos tests passent une fois, puis échouent si vous les relancez ? Les données sont en
-mémoire : un document emprunté le reste jusqu'au redémarrage de l'API. Et
-`hurl --test` lance les fichiers **en parallèle** : deux fichiers ne doivent pas
-emprunter le même document.
-</details>
-
-<details>
-<summary>Indice 3</summary>
-
-Relisez la phrase du contrat : « le portail ne lit pas le texte de l'erreur ». Que
-voit un usager si l'API répond `200` à une demande refusée ?
-</details>
-
-**Question pour le débrief** : que se passait-il, côté portail, pour un usager dont la
-réservation était refusée ?
-
-## MED-303 - Les tests API dans la CI · 30 min
-
-**Objectif** : à chaque push, la CI démarre l'API et lance vos tests Hurl.
-
-**Critères d'acceptation**
-- Un job `tests-api`, qui ne démarre que si `tests-unitaires` est vert.
-- Il installe Hurl dans une **version précise** (pas « la dernière »).
-- Il construit le jar, démarre l'API en arrière-plan, et attend qu'elle réponde sur
-  `/health` (60 secondes au maximum) avant de lancer les tests.
-- Le job échoue si un test échoue. Les logs de l'API sont affichés quand le job
-  échoue.
-- Un rapport JUnit et un rapport HTML sont téléchargeables depuis le run, **même
-  quand les tests échouent**.
-
-<details>
-<summary>Indice 1</summary>
-
-Sur le runner Linux : `java -jar target/mediatheque-api.jar > api.log 2>&1 &` démarre
-l'API en arrière-plan. Une boucle `for i in $(seq 1 30)` avec
-`curl -sf http://localhost:8080/health` et `sleep 2` permet d'attendre.
-</details>
-
-<details>
-<summary>Indice 2</summary>
-
-Hurl produit des rapports avec `--report-junit` et `--report-html`. Pour un step qui
-ne tourne qu'en cas d'échec : `if: failure()`. Pour un step qui tourne dans tous
-les cas : `if: ${{ !cancelled() }}`.
-</details>
-
-**Question pour le débrief** : pourquoi installer une version précise de Hurl, plutôt
-que la dernière ?
-
-## MED-304 - « Ça rame le samedi » · 40 min
-
-**Objectif** : vérifier l'exigence de performance du contrat (moins de 300 ms, avec
-une vingtaine d'usagers en même temps), trouver pourquoi elle n'est pas tenue, et la
-surveiller dans la CI.
-
-**Étape 1 : un test de temps de réponse.** Ajoutez à vos tests Hurl une recherche
-d'un titre que la médiathèque n'a pas (`titre=germinal`), avec l'assertion
-`duration < 300`. Lancez-le.
-
-**Étape 2 : un test de charge.** Le plan JMeter [perf/recherche.jmx](perf/recherche.jmx)
-simule des usagers qui cherchent dans le catalogue. Ouvrez-le dans l'interface de
-JMeter (`jmeter.bat` ou `jmeter`, sans argument) pour voir comment il est construit.
-Puis lancez-le en ligne de commande, d'abord avec **1** usager, puis avec **20** :
-
-**Windows (PowerShell)**
-
-```powershell
-C:\outils\apache-jmeter-5.6.3\bin\jmeter.bat -n -t perf\recherche.jmx -Jutilisateurs=20 -l resultats.jtl -e -o rapport-jmeter
+.\mvnw.cmd clean test
+C:\outils\allure-2.46.2\bin\allure.bat serve target\allure-results
 ```
 
 **Linux, macOS, Git Bash**
 
 ```bash
-~/outils/apache-jmeter-5.6.3/bin/jmeter -n -t perf/recherche.jmx -Jutilisateurs=20 -l resultats.jtl -e -o rapport-jmeter
+./mvnw clean test
+~/outils/allure-2.46.2/bin/allure serve target/allure-results
 ```
 
-Ouvrez `rapport-jmeter/index.html`. Relevez le temps de réponse au 95e percentile
-(P95) et le débit (requêtes par seconde). Supprimez `resultats.jtl` et
-`rapport-jmeter` avant chaque nouveau lancement.
+**Étape 2 : organiser le rapport.** Avec les annotations d'Allure (`@Epic`,
+`@Feature`, `@Story`, `@Severity`), rangez les tests par domaine. Pour les
+réservations, une `@Story` par règle de
+[docs/SPEC_RESERVATION.md](docs/SPEC_RESERVATION.md) (R1 à R9). Regardez l'onglet
+**Behaviors** du rapport.
 
-**Étape 3 : trouver et corriger.** Puis relancez les mesures.
-
-**Étape 4 : dans la CI.** Un job `performance` lance le plan avec 20 usagers.
+**Étape 3 : le test qui ment.** Relancez les tests plusieurs fois **sans** `clean`
+(`./mvnw test`), puis regénérez le rapport : les résultats s'accumulent. Un test a
+un comportement étrange.
 
 **Critères d'acceptation**
-- Dans `NOTES.md` : le P95 et le débit, avec 1 et 20 usagers, avant et après la
-  correction.
-- Après correction, le P95 avec 20 usagers est sous les 300 ms, sur votre poste.
-- La correction ne réintroduit pas le bug que le code actuel corrigeait.
-- Le job `performance` échoue si le P95 dépasse 300 ms. Le rapport HTML de JMeter
-  est téléchargeable depuis le run.
+- Dans l'onglet **Behaviors**, les tests de réservation sont rangés par règle, de R1 à
+  R9, et les autres tests par domaine.
+- Les tests qui protègent une règle critique (par exemple R1) ont une sévérité
+  `CRITICAL`.
+- Vous avez trouvé le test instable, expliqué pourquoi il l'est, et corrigé **le
+  test**, pas le symptôme.
+- Dans `NOTES.md` : comment Allure vous l'a montré, et pourquoi la CI était verte.
 
 <details>
 <summary>Indice 1</summary>
 
-Avec 20 usagers au lieu d'un seul, le débit a-t-il beaucoup augmenté ? Si le débit
-plafonne quand on ajoute des usagers, les requêtes s'attendent les unes les autres.
+Dans le rapport, cherchez un test qui a des **Retries** (des relances). Qui a demandé à
+Maven de relancer les tests en échec ? `git log -p -- pom.xml`.
 </details>
 
 <details>
 <summary>Indice 2</summary>
 
-`git log -p -- src/main/java/fr/tilleuls/mediatheque/catalogue/Catalogue.java`.
-Lisez le message du dernier commit : quel problème corrigeait-il ? Il ne faut pas le
-faire revenir.
+Une donnée tirée au hasard dans un test : est-ce que ça « couvre plus de cas », ou
+est-ce que ça en couvre un différent à chaque exécution ? JUnit sait lancer le même
+test avec plusieurs valeurs : `@ParameterizedTest`.
 </details>
 
-<details>
-<summary>Indice 3</summary>
+**Question pour le débrief** : `rerunFailingTestsCount` a rendu la CI verte. Qu'a-t-il
+caché ?
 
-À chaque recherche, que recalcule `rechercherParTitre` pour les 100 000 documents,
-alors que ça pourrait l'être une seule fois ?
-</details>
+## MED-402 - Un historique entre deux runs · 35 min
 
-<details>
-<summary>Indice 4</summary>
+**Objectif** : à chaque push sur `main`, la CI publie le rapport Allure sur GitHub
+Pages, avec ses courbes de tendance.
 
-Le rapport HTML de JMeter s'accompagne d'un fichier `statistics.json`. Le P95 de
-l'ensemble des requêtes y est dans `.Total.pct2ResTime`. `jq` est installé sur les
-runners GitHub.
-</details>
-
-**Questions pour le débrief** : pourquoi le test Hurl de l'étape 1 n'a-t-il rien vu ?
-Peut-on se fier à une mesure de performance faite sur un runner GitHub ?
-
-## MED-305 - Le scan de sécurité de la mairie · 35 min
-
-**Objectif** : scanner l'API avec OWASP ZAP dans la CI, traiter chaque alerte, puis
-rendre le scan bloquant.
+Dans **Settings → Pages** de votre fork, choisissez **GitHub Actions** comme source.
 
 **Critères d'acceptation**
-- Un job `securite-api`, qui ne démarre que si `tests-api` est vert, démarre l'API et
-  lance le scan *baseline* de ZAP avec l'action `zaproxy/action-baseline`.
-- Le rapport du scan est téléchargeable depuis le run.
-- Chaque alerte est traitée : **corrigée** dans le code, ou **ignorée avec une
-  justification écrite** dans un fichier de règles `.zap/rules.tsv`.
-- Une fois toutes les alertes traitées, le job **échoue** si une nouvelle alerte
-  apparaît.
-- Dans `NOTES.md` : pour chaque alerte, ce que vous avez décidé et pourquoi.
+- Le job `tests-unitaires` (Ubuntu) conserve les résultats Allure comme artefact,
+  même si des tests échouent.
+- Un job `rapport-allure` génère le rapport et le publie sur GitHub Pages, à chaque
+  push sur `main`.
+- Après **trois** pushs sur `main`, le graphique **Trend** de la page d'accueil du
+  rapport montre trois points.
+- Allure est installé dans une version précise.
 
 <details>
 <summary>Indice 1</summary>
 
-Lisez la [documentation de l'action](https://github.com/zaproxy/action-baseline) :
-regardez les options `rules_file_name`, `fail_action` et `allow_issue_writing`. Sans
-cette dernière, l'action ouvre une *issue* dans votre dépôt à chaque scan.
+Les actions officielles pour GitHub Pages : `actions/configure-pages`,
+`actions/upload-pages-artifact`, `actions/deploy-pages`. Le job a besoin des
+permissions `pages: write` et `id-token: write`, et de l'environnement `github-pages`.
 </details>
 
 <details>
 <summary>Indice 2</summary>
 
-Dans `rules.tsv`, une ligne par règle : l'identifiant de la règle, `IGNORE`, `WARN`
-ou `FAIL`, puis un commentaire. Les colonnes sont séparées par des **tabulations**.
-L'identifiant de chaque règle figure dans le rapport.
+Le runner est neuf à chaque run : il ne se souvient pas du rapport précédent. Mais le
+rapport précédent est publié. Regardez ce qu'il y a dans son dossier `history/`, et
+ce qu'Allure fait d'un dossier `history/` placé dans les résultats avant
+`allure generate`.
+</details>
+
+**Question pour le débrief** : pourquoi une tendance est-elle plus utile qu'un rapport ?
+
+## MED-403 - Observer l'API avec Prometheus · 40 min
+
+**Objectif** : Prometheus collecte les métriques de l'API pendant un test de charge.
+Vous en tirez le débit, le taux d'erreurs et le P95.
+
+**Étape 1 : démarrer.** L'API, comme au TP 3 (`java -jar target/mediatheque-api.jar`).
+Ouvrez http://localhost:8080/metrics. Écrivez la configuration de Prometheus pour
+qu'il collecte ces métriques toutes les 5 secondes :
+
+- Prometheus dézippé : `monitoring/prometheus.yml`, puis
+  `prometheus --config.file=monitoring/prometheus.yml` (`prometheus.exe` sous
+  Windows) ;
+- Docker : `monitoring/prometheus-docker.yml`, puis
+  `docker compose -f monitoring/docker-compose.yml up -d`. Depuis un conteneur,
+  votre poste s'appelle `host.docker.internal`.
+
+Ouvrez http://localhost:9090, onglet **Status → Targets** : la cible doit être `UP`.
+
+**Étape 2 : de la charge.** Le plan [perf/consultation.jmx](perf/consultation.jmx)
+simule des usagers du portail qui consultent des fiches documents, pendant une durée
+donnée :
+
+```bash
+jmeter -n -t perf/consultation.jmx -Jutilisateurs=20 -Jduree=120 -l resultats.jtl
+```
+
+**Étape 3 : interroger.** Dans http://localhost:9090, écrivez les requêtes PromQL du
+débit (requêtes par seconde), du taux d'erreurs (statut 5xx), et du P95 des temps de
+réponse.
+
+**Critères d'acceptation**
+- La cible `mediatheque-api` est `UP` dans Prometheus.
+- Dans `NOTES.md` : vos trois requêtes PromQL, et les valeurs obtenues pendant la
+  charge.
+- Le nombre de séries des métriques `mediatheque_http_*` reste **stable** quand on
+  relance la charge. Dans `NOTES.md` : ce nombre avant et après votre correction.
+
+<details>
+<summary>Indice 1</summary>
+
+`rate(...[1m])` pour un débit, `sum by (...)` pour regrouper,
+`histogram_quantile(0.95, ...)` sur les séries `_bucket` d'un histogramme.
+</details>
+
+<details>
+<summary>Indice 2</summary>
+
+Votre débit vous paraît beaucoup trop faible ? Comptez les séries :
+`count({__name__=~"mediatheque_http.*"})`, et relancez la requête toutes les 10
+secondes pendant la charge. Puis regardez **Status → TSDB Status** : quelle étiquette a
+le plus de valeurs différentes ?
 </details>
 
 <details>
 <summary>Indice 3</summary>
 
-Relisez la section « Règles communes » de [docs/API.md](docs/API.md) : **qui** a
-besoin d'appeler l'API depuis un navigateur ?
+Une étiquette Prometheus doit avoir un nombre **fini** et **petit** de valeurs. Un
+identifiant de document n'en est pas une.
 </details>
 
-**Question pour le débrief** : le scan est vert. L'API est-elle sûre ?
+**Question pour le débrief** : pourquoi Prometheus souffre-t-il d'une étiquette qui
+contient un identifiant ?
 
-## MED-306 (bonus) - Des dépendances à jour · 25 min
+## MED-404 - Un tableau de bord et une alerte · 45 min
 
-**Objectif** : être prévenu, par une Pull Request, quand une dépendance ou une action
-GitHub a une nouvelle version.
+**Objectif** : un tableau de bord Grafana de l'API, versionné dans le dépôt, et une
+alerte qui se déclenche quand la recherche ralentit.
+
+**Étape 1 : démarrer Grafana.** La source de données Prometheus et le dossier des
+tableaux de bord sont déjà décrits dans [monitoring/grafana](monitoring/grafana) :
+Grafana les charge au démarrage.
+
+**Windows (PowerShell)**, depuis la racine du dépôt :
+
+```powershell
+$env:PROMETHEUS_URL = "http://localhost:9090"
+$env:GRAFANA_DASHBOARDS = "$PWD\monitoring\grafana\dashboards"
+C:\outils\grafana-13.3.1\bin\grafana.exe server --homepath C:\outils\grafana-13.3.1 cfg:default.paths.provisioning="$PWD\monitoring\grafana\provisioning"
+```
+
+**Linux, macOS, Git Bash** :
+
+```bash
+PROMETHEUS_URL=http://localhost:9090 GRAFANA_DASHBOARDS=$PWD/monitoring/grafana/dashboards \
+  ~/outils/grafana-13.3.1/bin/grafana server --homepath ~/outils/grafana-13.3.1 \
+  cfg:default.paths.provisioning=$PWD/monitoring/grafana/provisioning
+```
+
+**Docker** : Grafana est déjà lancé par le `docker-compose.yml`.
+
+Ouvrez http://localhost:3000 (`admin` / `admin`).
+
+**Étape 2 : le tableau de bord.** Débit, taux d'erreurs et P95, par route. Puis
+exportez-le en JSON dans `monitoring/grafana/dashboards/` : au prochain démarrage,
+Grafana le recharge depuis le dépôt.
+
+**Étape 3 : l'alerte.** Une règle d'alerte : le P95 de la recherche
+(`/api/documents`) dépasse 300 ms pendant 1 minute. Exportez-la en YAML dans
+`monitoring/grafana/provisioning/alerting/`.
+
+**Étape 4 : la déclencher.** Rejouez la régression du TP 3 : sur une branche,
+remettez `synchronized` sur `ajouter()` et `rechercherParTitre()` dans
+`Catalogue.java`, et le calcul des titres sans accents à chaque recherche
+(`git log -p -- src/main/java/fr/tilleuls/mediatheque/catalogue/Catalogue.java`
+vous montre l'ancienne version). Reconstruisez le jar, redémarrez l'API, et lancez
+la charge du TP 3 :
+
+```bash
+jmeter -n -t perf/recherche.jmx -Jutilisateurs=20 -Jiterations=300 -l resultats.jtl
+```
 
 **Critères d'acceptation**
-- Dependabot surveille les dépendances Maven **et** les actions GitHub du workflow,
-  une fois par semaine.
-- Les mises à jour mineures et correctives sont regroupées en une seule Pull Request.
-- Au moins une Pull Request de Dependabot a été ouverte sur votre fork, et la CI a
-  tourné dessus.
-- Dans `NOTES.md` : votre position, argumentée. Faut-il merger automatiquement une
-  mise à jour corrective quand la CI est verte ?
+- Le tableau de bord montre le débit, le taux d'erreurs et le P95 par route. Son JSON
+  est dans le dépôt, et Grafana le charge au démarrage.
+- La règle d'alerte est dans le dépôt, et Grafana la charge au démarrage.
+- Vous avez vu l'alerte passer à l'état **Firing** pendant la régression, puis
+  revenir à **Normal** une fois l'API corrigée redémarrée. Dans `NOTES.md` : une
+  capture d'écran, ou les heures de passage.
 
-**Question pour le débrief** : qu'est-ce que votre CI vérifie vraiment, quand elle
-passe au vert sur une Pull Request de Dependabot ?
+<details>
+<summary>Indice 1</summary>
+
+Dans un panneau Grafana, la légende `{{route}}` (ou le nom de votre étiquette) affiche
+une courbe par route. Pour exporter : menu du tableau de bord, **Export → Export as
+JSON**.
+</details>
+
+<details>
+<summary>Indice 2</summary>
+
+Dans **Alerting → Alert rules**, une règle déjà créée s'exporte avec **More → Export**,
+au format de provisioning YAML. Le fichier doit référencer la source de données par
+son `uid` : `prometheus`.
+</details>
+
+**Question pour le débrief** : avec cette alerte en place, qui aurait découvert la
+régression du TP 3 ? Et quand ?
+
+## MED-405 (bonus) - La matrice de traçabilité · 25 min
+
+**Objectif** : à chaque run, la CI produit un tableau « règle → tests → résultat »,
+à partir des résultats Allure.
+
+**Critères d'acceptation**
+- Un step de la CI génère un fichier `TRACABILITE.md` : une ligne par règle de R1 à
+  R9 (lues dans `docs/SPEC_RESERVATION.md`, pas recopiées à la main), avec le nombre
+  de tests et leur résultat.
+- Une règle sans aucun test apparaît clairement, avec un ❌.
+- Le tableau est affiché dans le **résumé** du run (`$GITHUB_STEP_SUMMARY`).
+
+<details>
+<summary>Indice</summary>
+
+Chaque fichier `*-result.json` d'Allure contient le statut du test et ses étiquettes
+(`labels`), dont `story`. `jq` est installé sur les runners.
+</details>
+
+**Question pour le débrief** : qui lit cette matrice, et à quoi lui sert-elle ?
 
 ## Ce que vous rendez
 
-- Le lien vers votre fork, avec le workflow final sur `main`.
+- Le lien vers votre fork, avec le workflow final sur `main`, et le lien de votre
+  rapport Allure publié.
 - Un fichier `NOTES.md` à la racine : pour chaque ticket, 3 ou 4 lignes. Ce que
   vous avez trouvé, ce que vous avez changé, pourquoi, et les mesures demandées.
